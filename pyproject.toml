@@ -9,7 +9,7 @@ authors = [{name = "Simon Verhoek", email = "contact+mixcloudbulkdownloader@simo
 packages = [{include = "app"}]
 
 [tool.poetry.dependencies]
-python = "3.11.5"
+python = "~3.11.5"
 yt-dlp = "^2026.7.4"
 httpx = "^0.28.1"
 pyside6 = "^6.8.3"
