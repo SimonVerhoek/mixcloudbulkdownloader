@@ -8,6 +8,7 @@ on:
 jobs:
   check-requirements:
     name: Check requirements
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

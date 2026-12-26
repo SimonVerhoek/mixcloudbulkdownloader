@@ -18,7 +18,7 @@ def set_current_version() -> str:
         pyproject_path = project_root / "pyproject.toml"
         with open(pyproject_path, "rb") as f:
             data = tomllib.load(f)
-            version = data["tool"]["poetry"]["version"]
+            version = data["project"]["version"]
     else:
         from app._version import __version__
 
