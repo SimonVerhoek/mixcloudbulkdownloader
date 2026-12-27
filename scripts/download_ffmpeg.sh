@@ -3,8 +3,8 @@
 # FFmpeg Binary Downloader (Bash Version)
 #
 # Downloads ffmpeg and ffprobe binaries for Windows and macOS platforms.
-# - Windows binaries from BtbN/FFmpeg-Builds (essentials build)
-# - macOS binaries from osxexperts.net (Intel and ARM64, zip archives)
+# - All binaries from Tyrrrz/FFmpegBin (GitHub) — static builds with
+#   ffmpeg, ffprobe, and ffplay bundled in a single zip per architecture.
 #
 # Designed to work in Alpine Linux (docker/compose:latest) and other environments.
 #
@@ -12,11 +12,15 @@
 set -eu
 
 # Configuration
-WINDOWS_FFMPEG_URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip"
-MACOS_FFMPEG_URL="https://www.osxexperts.net/ffmpeg80intel.zip"
-MACOS_FFPROBE_URL="https://www.osxexperts.net/ffprobe80intel.zip"
-MACOS_ARM_FFMPEG_URL="https://www.osxexperts.net/ffmpeg80arm.zip"
-MACOS_ARM_FFPROBE_URL="https://www.osxexperts.net/ffprobe80arm.zip"
+FFMPEG_VERSION="9.1"
+WINDOWS_FFMPEG_URL="https://github.com/Tyrrrz/FFmpegBin/releases/download/${FFMPEG_VERSION}/ffmpeg-windows-x64.zip"
+MACOS_INTEL_URL="https://github.com/Tyrrrz/FFmpegBin/releases/download/${FFMPEG_VERSION}/ffmpeg-osx-x64.zip"
+MACOS_ARM_URL="https://github.com/Tyrrrz/FFmpegBin/releases/download/${FFMPEG_VERSION}/ffmpeg-osx-arm64.zip"
+
+# SHA256 checksums (from GitHub release API digests)
+WINDOWS_SHA256="896ea92b579e5cd35e447c62b6f88300f81a53ce91da638177bf8c7fdef64523"
+MACOS_INTEL_SHA256="6dc585a673aec570fc190d8dd024aa20f206ac0e043527078ce8ee1c7723948e"
+MACOS_ARM_SHA256="e22de2bf6a30b68fbb919f8764a6d3f6648d46be942417f07da9b70d9a7ecadc"
 
 # Get script directory and project root
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -203,47 +207,65 @@ check_dependencies() {
     fi
 }
 
-# Extract Windows binaries from zip
+# Verify SHA256 checksum of a downloaded file
+verify_checksum() {
+    local file="$1"
+    local expected_hash="$2"
+    local actual_hash
+
+    log "Verifying SHA256 checksum of $(basename "$file")..."
+
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual_hash=$(sha256sum "$file" | cut -d ' ' -f 1)
+    elif command -v shasum >/dev/null 2>&1; then
+        actual_hash=$(shasum -a 256 "$file" | cut -d ' ' -f 1)
+    else
+        log_warning "Neither sha256sum nor shasum available — skipping checksum verification"
+        return 0
+    fi
+
+    if [ "$actual_hash" = "$expected_hash" ]; then
+        log_success "Checksum verified: $actual_hash"
+        return 0
+    else
+        log_error "Checksum mismatch!"
+        log_error "  Expected: $expected_hash"
+        log_error "  Actual:   $actual_hash"
+        return 1
+    fi
+}
+
+# Extract Windows binaries from zip (Tyrrrz zips have binaries at the root)
 extract_windows_binaries() {
     local zip_file="$1"
     local temp_dir
     temp_dir=$(mktemp -d)
-    
+
     log "Extracting Windows binaries from $(basename "$zip_file")"
-    
-    # Extract zip file
+
     if ! unzip -q "$zip_file" -d "$temp_dir"; then
         log_error "Failed to extract zip file"
         rm -rf "$temp_dir"
         return 1
     fi
-    
-    # Find and copy binaries using a more portable approach
+
     local found_ffmpeg=false
     local found_ffprobe=false
-    local files_list
-    
-    # Create temporary file list
-    files_list=$(find "$temp_dir" -name "*.exe")
-    
-    # Process each file
-    for file in $files_list; do
-        local basename_file
-        basename_file=$(basename "$file")
-        
-        if [ "$basename_file" = "ffmpeg.exe" ]; then
-            cp "$file" "$WINDOWS_DIR/ffmpeg.exe"
-            log "Installed ffmpeg.exe to $WINDOWS_DIR/ffmpeg.exe"
-            found_ffmpeg=true
-        elif [ "$basename_file" = "ffprobe.exe" ]; then
-            cp "$file" "$WINDOWS_DIR/ffprobe.exe"
-            log "Installed ffprobe.exe to $WINDOWS_DIR/ffprobe.exe"
-            found_ffprobe=true
-        fi
-    done
-    
+
+    if [ -f "$temp_dir/ffmpeg.exe" ]; then
+        cp "$temp_dir/ffmpeg.exe" "$WINDOWS_DIR/ffmpeg.exe"
+        log "Installed ffmpeg.exe to $WINDOWS_DIR/ffmpeg.exe"
+        found_ffmpeg=true
+    fi
+
+    if [ -f "$temp_dir/ffprobe.exe" ]; then
+        cp "$temp_dir/ffprobe.exe" "$WINDOWS_DIR/ffprobe.exe"
+        log "Installed ffprobe.exe to $WINDOWS_DIR/ffprobe.exe"
+        found_ffprobe=true
+    fi
+
     rm -rf "$temp_dir"
-    
+
     if [ "$found_ffmpeg" = true ] && [ "$found_ffprobe" = true ]; then
         return 0
     else
@@ -252,34 +274,44 @@ extract_windows_binaries() {
     fi
 }
 
-# Extract macOS binary from zip archive
-extract_macos_zip() {
+# Extract macOS binaries (ffmpeg + ffprobe) from a single Tyrrrz zip
+extract_macos_binaries() {
     local zip_file="$1"
-    local binary_name="$2"
-    local target_dir="$3"
+    local target_dir="$2"
     local temp_dir
     temp_dir=$(mktemp -d)
 
-    log "Extracting $binary_name from $(basename "$zip_file")"
+    log "Extracting macOS binaries from $(basename "$zip_file")"
 
-    # Extract zip file
     if ! unzip -q "$zip_file" -d "$temp_dir"; then
         log_error "Failed to extract zip file"
         rm -rf "$temp_dir"
         return 1
     fi
 
-    # Find and copy binary
-    local extracted_binary="$temp_dir/$binary_name"
-    if [ -f "$extracted_binary" ]; then
-        cp "$extracted_binary" "$target_dir/$binary_name"
-        chmod +x "$target_dir/$binary_name"
-        log "Installed $binary_name to $target_dir/$binary_name"
-        rm -rf "$temp_dir"
+    local found_ffmpeg=false
+    local found_ffprobe=false
+
+    if [ -f "$temp_dir/ffmpeg" ]; then
+        cp "$temp_dir/ffmpeg" "$target_dir/ffmpeg"
+        chmod +x "$target_dir/ffmpeg"
+        log "Installed ffmpeg to $target_dir/ffmpeg"
+        found_ffmpeg=true
+    fi
+
+    if [ -f "$temp_dir/ffprobe" ]; then
+        cp "$temp_dir/ffprobe" "$target_dir/ffprobe"
+        chmod +x "$target_dir/ffprobe"
+        log "Installed ffprobe to $target_dir/ffprobe"
+        found_ffprobe=true
+    fi
+
+    rm -rf "$temp_dir"
+
+    if [ "$found_ffmpeg" = true ] && [ "$found_ffprobe" = true ]; then
         return 0
     else
-        log_error "Binary $binary_name not found in extracted archive"
-        rm -rf "$temp_dir"
+        log_error "Could not find ffmpeg and/or ffprobe in the archive"
         return 1
     fi
 }
@@ -313,80 +345,56 @@ download_windows_binaries() {
     temp_file=$(create_temp_file ".zip")
     
     if download_with_progress "$WINDOWS_FFMPEG_URL" "$temp_file"; then
-        if extract_windows_binaries "$temp_file"; then
-            rm -f "$temp_file"
-            return 0
+        if verify_checksum "$temp_file" "$WINDOWS_SHA256"; then
+            if extract_windows_binaries "$temp_file"; then
+                rm -f "$temp_file"
+                return 0
+            fi
         fi
     fi
-    
+
     rm -f "$temp_file"
     return 1
 }
 
-# Download macOS Intel binaries
+# Download macOS Intel binaries (single zip with ffmpeg + ffprobe)
 download_macos_binaries() {
     log "Downloading macOS Intel binaries..."
 
-    local temp_ffmpeg temp_ffprobe
-    temp_ffmpeg=$(create_temp_file ".zip")
-    temp_ffprobe=$(create_temp_file ".zip")
+    local temp_file
+    temp_file=$(create_temp_file ".zip")
 
-    local success=true
-
-    # Download ffmpeg
-    if download_with_progress "$MACOS_FFMPEG_URL" "$temp_ffmpeg"; then
-        if ! extract_macos_zip "$temp_ffmpeg" "ffmpeg" "$MACOS_INTEL_DIR"; then
-            success=false
+    if download_with_progress "$MACOS_INTEL_URL" "$temp_file"; then
+        if verify_checksum "$temp_file" "$MACOS_INTEL_SHA256"; then
+            if extract_macos_binaries "$temp_file" "$MACOS_INTEL_DIR"; then
+                rm -f "$temp_file"
+                return 0
+            fi
         fi
-    else
-        success=false
     fi
 
-    # Download ffprobe
-    if download_with_progress "$MACOS_FFPROBE_URL" "$temp_ffprobe"; then
-        if ! extract_macos_zip "$temp_ffprobe" "ffprobe" "$MACOS_INTEL_DIR"; then
-            success=false
-        fi
-    else
-        success=false
-    fi
-
-    rm -f "$temp_ffmpeg" "$temp_ffprobe"
-
-    [ "$success" = true ]
+    rm -f "$temp_file"
+    return 1
 }
 
-# Download macOS ARM64 binaries
+# Download macOS ARM64 binaries (single zip with ffmpeg + ffprobe)
 download_macos_arm_binaries() {
     log "Downloading macOS ARM64 binaries..."
-    
-    local temp_ffmpeg temp_ffprobe
-    temp_ffmpeg=$(create_temp_file ".zip")
-    temp_ffprobe=$(create_temp_file ".zip")
-    
-    local success=true
-    
-    # Download ffmpeg
-    if download_with_progress "$MACOS_ARM_FFMPEG_URL" "$temp_ffmpeg"; then
-        if ! extract_macos_zip "$temp_ffmpeg" "ffmpeg" "$MACOS_ARM_DIR"; then
-            success=false
+
+    local temp_file
+    temp_file=$(create_temp_file ".zip")
+
+    if download_with_progress "$MACOS_ARM_URL" "$temp_file"; then
+        if verify_checksum "$temp_file" "$MACOS_ARM_SHA256"; then
+            if extract_macos_binaries "$temp_file" "$MACOS_ARM_DIR"; then
+                rm -f "$temp_file"
+                return 0
+            fi
         fi
-    else
-        success=false
     fi
 
-    # Download ffprobe
-    if download_with_progress "$MACOS_ARM_FFPROBE_URL" "$temp_ffprobe"; then
-        if ! extract_macos_zip "$temp_ffprobe" "ffprobe" "$MACOS_ARM_DIR"; then
-            success=false
-        fi
-    else
-        success=false
-    fi
-    
-    rm -f "$temp_ffmpeg" "$temp_ffprobe"
-    
-    [ "$success" = true ]
+    rm -f "$temp_file"
+    return 1
 }
 
 # Main function

@@ -8,7 +8,8 @@ on:
 jobs:
   check-requirements:
     name: Check requirements
-    runs-on: ubuntu-latest
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -19,7 +20,7 @@ jobs:
 
   test-linux:
     name: Test (Linux)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -53,7 +54,7 @@ jobs:
 
   test-windows:
     name: Test (Windows)
-    runs-on: windows-latest
+    runs-on: windows-2022
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
       KEYRING_PROPERTY_TRUST_REPO: "false"
@@ -72,7 +73,7 @@ jobs:
 
   build-windows:
     name: Build (Windows, unsigned)
-    runs-on: windows-latest
+    runs-on: windows-2022
     needs: test-windows
     steps:
       - uses: actions/checkout@v4
@@ -157,7 +158,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/resources/ffmpeg/macos/arm64/
-          key: ffmpeg-macos-arm64-8.0
+          key: ffmpeg-macos-arm64-9.1
 
       - name: Download FFmpeg binaries
         if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
@@ -231,7 +232,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/resources/ffmpeg/macos/intel/
-          key: ffmpeg-macos-intel-8.0
+          key: ffmpeg-macos-intel-9.1
 
       - name: Download FFmpeg binaries
         if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
