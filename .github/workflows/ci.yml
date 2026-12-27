@@ -158,7 +158,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/resources/ffmpeg/macos/arm64/
-          key: ffmpeg-macos-arm64-8.0
+          key: ffmpeg-macos-arm64-9.1
 
       - name: Download FFmpeg binaries
         if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
@@ -232,7 +232,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/resources/ffmpeg/macos/intel/
-          key: ffmpeg-macos-intel-8.0
+          key: ffmpeg-macos-intel-9.1
 
       - name: Download FFmpeg binaries
         if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
